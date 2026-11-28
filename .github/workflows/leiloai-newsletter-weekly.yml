@@ -22,15 +22,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # Checkout so para alcancar a action local. `sparse-checkout` traz
+      # apenas o diretorio dela, e nao a arvore inteira.
+      - name: Busca a action local
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/chamar-rota-agendada
       - name: Dispara Weekly Digest (top 5 da semana)
-        env:
-          CRON_SECRET: ${{ secrets.LEILOAI_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-          curl -sSfL \
-            -X POST \
-            -H "x-cron-secret: ${CRON_SECRET}" \
-            "https://leiloai.com/api/newsletter/weekly-digest?dispatch=1" \
-            --max-time 600 \
-            | tee /tmp/weekly.json | head -c 800
-          echo
+        uses: ./.github/actions/chamar-rota-agendada
+        with:
+          url: "https://leiloai.com/api/newsletter/weekly-digest?dispatch=1"
+          secret: ${{ secrets.LEILOAI_CRON_SECRET }}
+          max-time: "600"
+          rotulo: "weekly-digest"
+          metodo: "POST"
+          esquema: "x-cron-secret"
