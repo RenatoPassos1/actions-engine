@@ -1,0 +1,177 @@
+# ============================================================================
+# CHAMA UMA ROTA AGENDADA E NAO JOGA O CORPO NO CHAO
+# ============================================================================
+#
+# Medido em 28/11/2026. O job `alerta-pro-manha` do `leiloai-newsletter.yml`
+# falhava todos os dias, duas vezes por dia, havia pelo menos oito dias, com
+#
+#     curl: (22) The requested URL returned error: 500
+#
+# repetido seis vezes (a tentativa inicial mais `--retry 5`). Seis vezes a mesma
+# linha, e nada mais: nenhuma indicacao de POR QUE.
+#
+# O porque existia. A rota responde
+#
+#     {"ok":false,"status":400,"periodo":"manha","itens":25,"brevo_code":""}
+#
+# e aquele `"status":400` e o status que a Brevo devolveu, isto e, a resposta
+# inteira do diagnostico. O passo era
+#
+#     curl -sSfL ... | tee /tmp/pro.json | head -c 800
+#
+# e o `-f` (`--fail`) faz o curl NAO IMPRIMIR o corpo quando a resposta e erro
+# HTTP. Entao o `tee` recebia zero byte, o arquivo saia vazio, o `head` nao
+# tinha o que mostrar, e a unica coisa que chegava ao log era o codigo de saida
+# do curl. A informacao era produzida corretamente pela rota e destruida em
+# transito, todos os dias, por uma letra.
+#
+# A LICAO E SOBRE A FORMA DO `curl`, E NAO SOBRE ESTE JOB. `-sSfL` esta em DEZ
+# passos, em CINCO workflows deste repositorio: consertar um deixaria nove
+# copias do mesmo defeito, e a decima seria escrita amanha copiando uma das
+# nove. Por isso o conserto virou esta action, e nao uma edicao de um passo.
+#
+# ============================================================================
+# O QUE MUDA, PONTO A PONTO
+# ============================================================================
+#
+# 1. `-o ARQUIVO -w '%{http_code}'` em vez de `-f`: o corpo vai para o arquivo
+#    SEMPRE, inclusive em erro, e o status vem numa variavel. A falha passa a
+#    ser decidida pelo CODIGO que a rota devolveu, e nao pelo codigo de saida do
+#    curl, que nao sabe distinguir 400 de 500 de 503.
+#
+# 2. O corpo e impresso SANEADO. Este repositorio e PUBLICO: log e artefato dele
+#    sao leitura aberta, sem nem estar logado. As rotas do LeiloAI nao ecoam
+#    corpo de terceiro (a Lei no 0 do projeto proibe), mas o passo nao pode
+#    depender de a rota do outro lado se comportar: endereco de e-mail que
+#    aparecer no corpo vira `<email>` antes de ir para o log.
+#
+# 3. O segredo NAO vai mais na linha de comando. Antes:
+#    `-H "Authorization: Bearer ${CRON_SECRET}"`, que poe o valor no argv do
+#    curl e portanto no `ps` da maquina. Agora ele e escrito por heredoc num
+#    arquivo de configuracao do curl (`-K`) e apagado em seguida. E a mesma
+#    regra que vale para comando remoto por ssh: segredo viaja por stdin, nunca
+#    por argumento.
+#
+# 4. Perde-se a retentativa em 4xx, e isso e ganho. Com `-f`, um HTTP 400 virava
+#    exit 22 e o `--retry-all-errors` repetia a chamada SEIS vezes. 400 e
+#    deterministico por definicao: e o pedido que esta errado, e repeti-lo seis
+#    vezes so gasta o agendador e, numa rota que cria recurso em terceiro, pode
+#    criar seis. 5xx, 429 e timeout continuam sendo repetidos pelo proprio
+#    `--retry` do curl, que e onde a retentativa faz sentido.
+
+name: "Chamar rota agendada"
+description: >-
+  Chama uma rota HTTP autenticada por Bearer, captura corpo E status, imprime o
+  corpo saneado e falha pelo codigo HTTP da resposta.
+
+inputs:
+  url:
+    description: "URL completa da rota."
+    required: true
+  secret:
+    description: "Segredo do Bearer. Passe ${{ secrets.X }}; ele nunca entra no argv."
+    required: true
+  max-time:
+    description: "Teto em segundos para a chamada (curl --max-time)."
+    required: false
+    default: "300"
+  rotulo:
+    description: "Nome curto do passo, usado nas mensagens de log."
+    required: false
+    default: "rota"
+  tentativas:
+    description: "Quantas retentativas do curl em 5xx/429/timeout."
+    required: false
+    default: "5"
+  metodo:
+    description: "Verbo HTTP. As rotas de newsletter usam GET; as de cron, POST."
+    required: false
+    default: "GET"
+  esquema:
+    description: >-
+      Como o segredo viaja: `bearer` (header Authorization) ou `x-cron-secret`
+      (header proprio). As duas formas existem no LeiloAI e nao sao
+      intercambiaveis: cada rota confere a sua.
+    required: false
+    default: "bearer"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        # Tudo por ambiente, nada interpolado no texto do script: expressao
+        # `${{ }}` dentro de `run` e substituida ANTES de o shell existir, e um
+        # valor com caractere de shell passaria a ser codigo.
+        ROTA_URL: ${{ inputs.url }}
+        ROTA_SECRET: ${{ inputs.secret }}
+        ROTA_MAX_TIME: ${{ inputs['max-time'] }}
+        ROTA_ROTULO: ${{ inputs.rotulo }}
+        ROTA_TENTATIVAS: ${{ inputs.tentativas }}
+        ROTA_METODO: ${{ inputs.metodo }}
+        ROTA_ESQUEMA: ${{ inputs.esquema }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${ROTA_SECRET}" ]; then
+          echo "::error::${ROTA_ROTULO}: segredo vazio. O passo nao foi executado."
+          exit 1
+        fi
+
+        corpo="$(mktemp)"
+        config="$(mktemp)"
+        # `trap` e nao `rm` no fim: o `set -e` pode sair antes, e o arquivo de
+        # configuracao carrega o segredo.
+        trap 'rm -f "${config}" "${corpo}"' EXIT
+
+        # VALOR SEM ASPAS no arquivo de configuracao do curl, de proposito: na
+        # forma entre aspas o curl interpreta barra invertida como escape, e um
+        # segredo que contivesse `\` ou `"` seria lido torto. Sem aspas, o valor
+        # vale literalmente ate o fim da linha.
+        case "${ROTA_ESQUEMA}" in
+          bearer)
+            printf 'header = Authorization: Bearer %s\n' "${ROTA_SECRET}" > "${config}"
+            ;;
+          x-cron-secret)
+            printf 'header = x-cron-secret: %s\n' "${ROTA_SECRET}" > "${config}"
+            ;;
+          *)
+            echo "::error::${ROTA_ROTULO}: esquema de autenticacao desconhecido (${ROTA_ESQUEMA})."
+            exit 1
+            ;;
+        esac
+
+        codigo="$(curl -sSL \
+          -K "${config}" \
+          --request "${ROTA_METODO}" \
+          --retry "${ROTA_TENTATIVAS}" --retry-delay 15 \
+          --max-time "${ROTA_MAX_TIME}" \
+          -o "${corpo}" \
+          -w '%{http_code}' \
+          "${ROTA_URL}" || echo "000")"
+
+        echo "${ROTA_ROTULO}: HTTP ${codigo}"
+
+        # CORPO SANEADO, e com teto. Repositorio publico: o que sai aqui e
+        # leitura aberta para sempre.
+        echo "--- corpo (saneado, 800 bytes) ---"
+        sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' "${corpo}" \
+          | head -c 800
+        echo
+        echo "----------------------------------"
+
+        case "${codigo}" in
+          2*)
+            echo "${ROTA_ROTULO}: ok"
+            ;;
+          000)
+            echo "::error::${ROTA_ROTULO}: a chamada nao completou (rede, DNS ou timeout de ${ROTA_MAX_TIME}s)."
+            exit 1
+            ;;
+          *)
+            # A mensagem nomeia o corpo de proposito: foi a ausencia dela que
+            # fez oito dias de falha diaria passarem sem diagnostico.
+            echo "::error::${ROTA_ROTULO}: a rota devolveu HTTP ${codigo}. A causa esta no corpo impresso acima."
+            exit 1
+            ;;
+        esac

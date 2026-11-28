@@ -43,18 +43,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Checkout so para alcancar a action local. `sparse-checkout` traz
+      # apenas o diretorio dela, e nao a arvore inteira.
+      - name: Busca a action local
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/chamar-rota-agendada
       - name: Dispara newsletter Radar
-        env:
-          CRON_SECRET: ${{ secrets.LEILOAI_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-          curl -sSfL \
-            --retry 5 --retry-delay 15 --retry-all-errors \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "https://leiloai.com/api/newsletter/radar" \
-            --max-time 300 \
-            | tee /tmp/radar.json | head -c 800
-          echo
+        uses: ./.github/actions/chamar-rota-agendada
+        with:
+          url: "https://leiloai.com/api/newsletter/radar"
+          secret: ${{ secrets.LEILOAI_CRON_SECRET }}
+          max-time: "300"
+          rotulo: "radar-semanal"
 
   alerta-pro-manha:
     if: >-
@@ -63,18 +65,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Checkout so para alcancar a action local. `sparse-checkout` traz
+      # apenas o diretorio dela, e nao a arvore inteira.
+      - name: Busca a action local
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/chamar-rota-agendada
       - name: Dispara Alerta Pro manhã
-        env:
-          CRON_SECRET: ${{ secrets.LEILOAI_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-          curl -sSfL \
-            --retry 5 --retry-delay 15 --retry-all-errors \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "https://leiloai.com/api/newsletter/pro?periodo=manha" \
-            --max-time 300 \
-            | tee /tmp/pro.json | head -c 800
-          echo
+        uses: ./.github/actions/chamar-rota-agendada
+        with:
+          url: "https://leiloai.com/api/newsletter/pro?periodo=manha"
+          secret: ${{ secrets.LEILOAI_CRON_SECRET }}
+          max-time: "300"
+          rotulo: "alerta-pro-manha"
 
   alerta-pro-tarde:
     if: >-
@@ -83,18 +87,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Checkout so para alcancar a action local. `sparse-checkout` traz
+      # apenas o diretorio dela, e nao a arvore inteira.
+      - name: Busca a action local
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/chamar-rota-agendada
       - name: Dispara Alerta Pro tarde
-        env:
-          CRON_SECRET: ${{ secrets.LEILOAI_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-          curl -sSfL \
-            --retry 5 --retry-delay 15 --retry-all-errors \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "https://leiloai.com/api/newsletter/pro?periodo=tarde" \
-            --max-time 300 \
-            | tee /tmp/pro.json | head -c 800
-          echo
+        uses: ./.github/actions/chamar-rota-agendada
+        with:
+          url: "https://leiloai.com/api/newsletter/pro?periodo=tarde"
+          secret: ${{ secrets.LEILOAI_CRON_SECRET }}
+          max-time: "300"
+          rotulo: "alerta-pro-tarde"
 
   alerta-premium:
     if: >-
@@ -103,18 +109,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Checkout so para alcancar a action local. `sparse-checkout` traz
+      # apenas o diretorio dela, e nao a arvore inteira.
+      - name: Busca a action local
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/chamar-rota-agendada
       - name: Dispara Alerta Premium (watchers Pro+)
-        env:
-          CRON_SECRET: ${{ secrets.LEILOAI_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-          curl -sSfL \
-            --retry 5 --retry-delay 15 --retry-all-errors \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "https://leiloai.com/api/newsletter/premium" \
-            --max-time 300 \
-            | tee /tmp/premium.json | head -c 800
-          echo
+        uses: ./.github/actions/chamar-rota-agendada
+        with:
+          url: "https://leiloai.com/api/newsletter/premium"
+          secret: ${{ secrets.LEILOAI_CRON_SECRET }}
+          max-time: "300"
+          rotulo: "alerta-premium"
 
   welcome_series:
     if: >-
@@ -122,18 +130,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Checkout so para alcancar a action local. `sparse-checkout` traz
+      # apenas o diretorio dela, e nao a arvore inteira.
+      - name: Busca a action local
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/chamar-rota-agendada
       - name: Dispara Welcome Series (Entra no Feed + boas-vindas)
-        env:
-          CRON_SECRET: ${{ secrets.LEILOAI_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-          curl -sSfL \
-            --retry 5 --retry-delay 15 --retry-all-errors \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "https://leiloai.com/api/email/welcome" \
-            --max-time 120 \
-            | head -c 800
-          echo
+        uses: ./.github/actions/chamar-rota-agendada
+        with:
+          url: "https://leiloai.com/api/email/welcome"
+          secret: ${{ secrets.LEILOAI_CRON_SECRET }}
+          max-time: "120"
+          rotulo: "welcome-series"
 
   weekly_digest:
     if: >-
@@ -141,15 +151,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # Checkout so para alcancar a action local. `sparse-checkout` traz
+      # apenas o diretorio dela, e nao a arvore inteira.
+      - name: Busca a action local
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/chamar-rota-agendada
       - name: Dispara Weekly Digest personalizado
-        env:
-          CRON_SECRET: ${{ secrets.LEILOAI_CRON_SECRET }}
-        run: |
-          set -euo pipefail
-          curl -sSfL \
-            --retry 5 --retry-delay 15 --retry-all-errors \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "https://leiloai.com/api/digest/weekly" \
-            --max-time 600 \
-            | head -c 800
-          echo
+        uses: ./.github/actions/chamar-rota-agendada
+        with:
+          url: "https://leiloai.com/api/digest/weekly"
+          secret: ${{ secrets.LEILOAI_CRON_SECRET }}
+          max-time: "600"
+          rotulo: "weekly-digest"
