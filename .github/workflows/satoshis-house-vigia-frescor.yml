@@ -1,0 +1,134 @@
+# Satoshi's House: vigia de frescor das noticias.
+#
+# POR QUE EXISTE
+# Em 2026 o site ficou parado duas vezes sem ninguem saber:
+#   1. abr a nov/2026: o dominio apontava para a CDN da Hostinger, com uma
+#      copia congelada em abril, enquanto o pipeline publicava no Vercel.
+#   2. 30/11 a 10/12/2026: todos os provedores de IA falharam (modelo do Groq
+#      descontinuado, demais sem credito) e nenhum artigo foi gerado.
+# Nos dois casos o problema so apareceu quando o dono abriu o site.
+#
+# O QUE MEDE
+# A data do post mais novo em https://satoshishouse.com/data/noticias.json,
+# ou seja, o que o VISITANTE recebe. Medir o dominio publico, e nao o repo,
+# pega qualquer causa: IA sem credito, deploy quebrado, DNS errado, cache.
+#
+# O QUE FAZ
+# Post mais novo com mais de LIMITE_HORAS: a execucao falha e abre UMA issue
+# (ou comenta na que ja estiver aberta), o que notifica o dono por e-mail e no
+# app do GitHub. Quando volta a ficar fresco, fecha a issue sozinho.
+# Resposta nao 200, JSON invalido ou lista vazia tambem reprovam: monitor que
+# nao consegue medir e monitor morto.
+#
+# Repo PUBLICO: este workflow nao usa segredo nenhum, so a URL publica e o
+# GITHUB_TOKEN da propria execucao para mexer na issue.
+
+name: "Satoshi's House: vigia de frescor"
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      limite_horas:
+        description: "Idade maxima do post mais novo, em horas"
+        required: false
+        default: "18"
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: satoshis-house-vigia-frescor
+  cancel-in-progress: false
+
+env:
+  ALVO: https://satoshishouse.com/data/noticias.json
+  TITULO_ISSUE: "[vigia] Satoshi's House sem noticia nova"
+
+jobs:
+  vigia:
+    name: frescor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Medir idade do post mais novo
+        id: medir
+        env:
+          LIMITE_HORAS: ${{ inputs.limite_horas || '18' }}
+        run: |
+          set -uo pipefail
+          HTTP=$(curl -sS -L -o /tmp/n.json -w '%{http_code}' --max-time 60 \
+            -H 'Cache-Control: no-cache' "$ALVO?vigia=$(date +%s)") || HTTP=000
+
+          MOTIVO=""
+          if [ "$HTTP" != "200" ]; then
+            MOTIVO="o site respondeu HTTP $HTTP para $ALVO"
+          elif ! jq -e '.posts | type == "array" and length > 0' /tmp/n.json >/dev/null 2>&1; then
+            MOTIVO="noticias.json invalido ou sem posts"
+          else
+            MAIS_NOVO=$(jq -r '[.posts[] | (.publishedAt // .date // empty)] | max' /tmp/n.json)
+            TOTAL=$(jq -r '.posts | length' /tmp/n.json)
+            # `date -d ""` devolve a meia-noite de hoje em vez de falhar, o que
+            # faria uma leitura vazia parecer noticia fresca. Por isso o teste
+            # de vazio vem antes.
+            EPOCH=0
+            if [ -n "$MAIS_NOVO" ] && [ "$MAIS_NOVO" != "null" ]; then
+              EPOCH=$(date -d "$MAIS_NOVO" +%s 2>/dev/null || echo 0)
+            fi
+            if [ "$EPOCH" -eq 0 ]; then
+              MOTIVO="data do post mais novo ilegivel: '$MAIS_NOVO'"
+            else
+              IDADE_H=$(( ( $(date +%s) - EPOCH ) / 3600 ))
+              echo "mais_novo=$MAIS_NOVO idade_h=$IDADE_H total=$TOTAL limite_h=$LIMITE_HORAS"
+              {
+                echo "post mais novo: $MAIS_NOVO"
+                echo "idade: ${IDADE_H} h (limite ${LIMITE_HORAS} h)"
+                echo "total de posts: $TOTAL"
+              } >> "$GITHUB_STEP_SUMMARY"
+              if [ "$IDADE_H" -gt "$LIMITE_HORAS" ]; then
+                MOTIVO="o post mais novo no ar e de $MAIS_NOVO, ha ${IDADE_H} h (limite ${LIMITE_HORAS} h)"
+              fi
+            fi
+          fi
+
+          if [ -n "$MOTIVO" ]; then
+            echo "estado=velho" >> "$GITHUB_OUTPUT"
+            echo "motivo=$MOTIVO" >> "$GITHUB_OUTPUT"
+            echo "::error::$MOTIVO"
+          else
+            echo "estado=ok" >> "$GITHUB_OUTPUT"
+            echo "VIGIA OK"
+          fi
+
+      - name: Abrir ou atualizar issue
+        if: steps.medir.outputs.estado == 'velho'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MOTIVO: ${{ steps.medir.outputs.motivo }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          NUM=$(gh issue list --state open --search "\"$TITULO_ISSUE\" in:title" --json number --jq '.[0].number // empty')
+          CORPO=$(printf '%s\n\nMedido em %s UTC pela execucao %s\n\nOnde olhar primeiro:\n- execucoes de `satoshis-house-content.yml` (falha de IA, credito, modelo)\n- deploy do projeto Vercel `satoshishouse-web`\n- DNS de satoshishouse.com (deve apontar para o Vercel)\n\nEsta issue fecha sozinha quando o site voltar a ter noticia nova.' \
+            "$MOTIVO" "$(date -u '+%Y-%m-%d %H:%M')" "$RUN_URL")
+          if [ -n "$NUM" ]; then
+            gh issue comment "$NUM" --body "$CORPO"
+          else
+            gh issue create --title "$TITULO_ISSUE" --body "$CORPO"
+          fi
+          exit 1
+
+      - name: Fechar issue aberta
+        if: steps.medir.outputs.estado == 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          for NUM in $(gh issue list --state open --search "\"$TITULO_ISSUE\" in:title" --json number --jq '.[].number'); do
+            gh issue close "$NUM" --comment "Site voltou a ter noticia nova em $(date -u '+%Y-%m-%d %H:%M') UTC."
+          done
