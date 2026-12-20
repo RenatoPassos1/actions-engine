@@ -148,11 +148,19 @@ jobs:
       - name: Generate RevOps articles
         id: generate
         run: |
+          # O log abaixo vem de codigo do repositorio PRIVADO e e impresso num
+          # repositorio PUBLICO. Chave escrita dentro daquele codigo nao e
+          # secret deste repo, logo o GitHub NAO a mascara. Em 20/12/2026 foi
+          # assim que uma chave do Google vazou e o projeto foi suspenso.
+          # Ver a regra 16 em .github/scripts/proibir-exfiltracao.sh.
+          mostrar_log() {
+            sed -E 's#(AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|xkeysib-[A-Za-z0-9-]{20,}|gh[pous]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})#<credencial ocultada pela trava>#g' revops_output.log
+          }
           COUNT=${{ github.event.inputs.count || '5' }}
           CMD="python tools/revops_news_auto.py --count $COUNT --regenerate"
           echo "Running: $CMD"
           if ! $CMD > revops_output.log 2>&1; then
-            cat revops_output.log
+            mostrar_log
             if grep -q "Nenhum artigo gerado com sucesso" revops_output.log; then
               echo "::warning::Nenhum artigo gerado (possível erro de API). Ignorando para não falhar a cron."
               echo "abort=true" >> $GITHUB_OUTPUT
@@ -161,7 +169,7 @@ jobs:
               exit 1
             fi
           fi
-          cat revops_output.log
+          mostrar_log
 
       - name: Commit generated content
         if: steps.generate.outputs.abort != 'true'
