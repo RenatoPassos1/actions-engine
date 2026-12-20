@@ -350,6 +350,41 @@ estrutural() {
       done
     fi
 
+    # 16. Workflow que faz checkout de repositorio PRIVADO e despeja no log
+    #     publico a SAIDA de um programa desse repositorio (`cat saida.log`,
+    #     `tail resultado.txt`). Esta e a classe que as regras 1 a 15 nao
+    #     enxergam, e foi por ela que a chave do Gemini vazou.
+    #
+    #     Medido em 20/12/2026: `vektor-consultoria.yml` corria
+    #     `python tools/revops_news_auto.py > revops_output.log 2>&1` e
+    #     fechava o passo com `cat revops_output.log`. Aquele script tinha uma
+    #     chave do Google ESCRITA DENTRO DELE, e chave hardcoded NAO e secret
+    #     deste repositorio, entao o mascaramento do GitHub nao a cobre: saiu
+    #     em texto claro no log publico. O Google suspendeu o projeto por
+    #     "atividades abusivas consistentes com invasao", dizendo que a chave
+    #     foi coletada por terceiros.
+    #
+    #     Por que nenhuma defesa viu: a regra 1 olha o NOME do ficheiro
+    #     (`.env`, `.pem`) e `revops_output.log` nao parece credencial; o
+    #     secret scanning procura segredo escrito num commit DESTE repositorio
+    #     e aqui nao havia nenhum; o mascaramento so cobre secret registrado
+    #     aqui. Tres defesas, todas cegas ao mesmo caminho.
+    #
+    #     Despejar a saida e o amplificador, nao a causa: codigo privado a
+    #     correr em runner publico ja imprime no log publico, com ou sem
+    #     `cat`. Mas o amplificador e o que da para ver num diff, e e onde a
+    #     fuga passa de possivel a certa. Medido no mesmo dia: 30 dos 66
+    #     workflows daqui fazem checkout de repositorio privado.
+    #
+    #     Saida util continua possivel: filtre antes de imprimir, por exemplo
+    #     `sed -E 's/(AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9_-]{20,})/<oculto>/g'`.
+    if grep -qE 'repository:[[:space:]]*RenatoPassos1/' "$f"; then
+      linhas=$(grep -nE '(^|[[:space:]`(|;&])(cat|tail|head)[[:space:]]+[^|;&]*\.(log|out|txt)([[:space:]]|$)' "$f" | cut -d: -f1)
+      for l in $linhas; do
+        acusar "$f" "$l" "despeja a saida de um programa no log publico, num workflow que faz checkout de repositorio privado. Chave escrita dentro do codigo privado NAO e secret deste repo, logo nao e mascarada. Filtre antes de imprimir, ou nao imprima" "$(sed -n "${l}p" "$f" | cut -c1-120)"
+      done
+    fi
+
     # 15. Volta da chave SSH compartilhada de producao. Medido em 21/08/2026:
     #     `ORACLE_SSH_KEY` era UMA chave, sem restricao nenhuma no
     #     `authorized_keys`, usada por 21 workflows de 4 projetos diferentes,
