@@ -93,7 +93,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
         with:
           repository: RenatoPassos1/leilao-watch
-          ref: feat/landing
+          ref: agent/qa-e2e-269c17
           # Chave de deploy SOMENTE LEITURA, presa a este repositorio.
           ssh-key: ${{ secrets.LEILOAI_CHECKOUT_KEY }}
           persist-credentials: false
