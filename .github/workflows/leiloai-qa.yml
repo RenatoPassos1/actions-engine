@@ -128,7 +128,33 @@ jobs:
           # antes de deixa-lo agendado.
           npx playwright install chromium webkit --with-deps
           # A saida do Playwright nomeia so rotas publicas do produto.
-          npx playwright test --reporter=line
+          #
+          # VERDE TEM DE SIGNIFICAR "OS TESTES RODARAM". Por 58 corridas este
+          # job nem abriu o navegador, e um job que so diz sim ou nao nao
+          # deixa ver isso. O resumo sai do relatorio do proprio Playwright.
+          rc=0
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/qa.json" \
+            npx playwright test --reporter=line,json || rc=$?
+          node - "$RUNNER_TEMP/qa.json" <<'JS'
+          const fs = require("fs");
+          const PISO = 45; // 60 testes em 25/12/2026, 9 deles pulados de proposito
+          let r;
+          try {
+            r = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          } catch {
+            console.log("::error::o Playwright nao deixou relatorio: nenhum teste foi provado");
+            process.exit(1);
+          }
+          const s = r.stats;
+          const rodaram = s.expected + s.unexpected + s.flaky;
+          const motores = (r.config.projects || []).map((p) => p.name).join(",");
+          console.log(`QA rodaram=${rodaram} passaram=${s.expected} falharam=${s.unexpected} instaveis=${s.flaky} pulados=${s.skipped} projetos=${motores} playwright=${r.config.version}`);
+          if (rodaram < PISO) {
+            console.log(`::error::so ${rodaram} testes rodaram, piso ${PISO}`);
+            process.exit(1);
+          }
+          JS
+          exit "$rc"
 
   # JOB REMOVIDO EM 21/08/2026.
   #
