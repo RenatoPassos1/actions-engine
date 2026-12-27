@@ -110,3 +110,9 @@ jobs:
       - name: Congelamento do coordenador e noticia, e nao falha do CI
         if: always()
         run: bash .github/scripts/testar-congelamento-nao-reprova.sh
+
+      # Com a base errada os conferidores do CI publico aprovam sem ver o PR
+      # inteiro, ou a ponta sem ver nada.
+      - name: Base de integracao que o CI publico entrega aos conferidores
+        if: always()
+        run: bash .github/scripts/testar-base-da-integracao.sh
