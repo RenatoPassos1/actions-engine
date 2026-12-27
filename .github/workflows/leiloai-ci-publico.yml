@@ -426,6 +426,62 @@ jobs:
           git fetch -q --depth 2 origin "$SHA"
           git checkout -q FETCH_HEAD
 
+          # A BASE DO PR, porque com dois commits ela nao existe no clone.
+          #
+          # Medido em 27/12/2026: o criquete de dominios caiu para HEAD~1, nao
+          # viu um arquivo criado num commit anterior do MESMO PR, aprovou, e a
+          # ponta reprovou depois do merge. Aqui a credencial ainda vive, entao
+          # e aqui que a base se busca: os estagios nao tem como.
+          #
+          # So o historico de COMMITS vem inteiro (`--filter=tree:0`, 6 MB e 4 s
+          # medidos), num repositorio a parte que e apagado, com uma branch
+          # nomeada e sem tags: nenhum nome de branch chega ao log. Da base em
+          # si vem uma arvore so.
+          #
+          # Quem ja esta na integracao se compara com o que havia ANTES de
+          # entrar: contra a propria ponta o delta seria zero sempre.
+          # >>> base-da-integracao (extraido por testar-base-da-integracao.sh)
+          # `|| exit 1` em cada passo, e nao `set -e`: dentro de uma funcao
+          # chamada num `if` o bash ignora o `set -e`.
+          base_da_integracao() {
+            local url="$1" sha="$2" ramo="$3" g b
+            g="$(mktemp -d)" || return 1
+            b="$(
+              exec 2>/dev/null
+              git init -q --bare "$g" && cd "$g" || exit 1
+              git fetch -q --filter=tree:0 --no-tags "$url" \
+                "+$sha:refs/alvo" "+refs/heads/$ramo:refs/integracao" || exit 1
+              if ! git merge-base --is-ancestor refs/alvo refs/integracao; then
+                git merge-base refs/integracao refs/alvo
+                exit
+              fi
+              git rev-list --first-parent refs/integracao > principal || exit 1
+              if grep -qxF "$sha" principal; then
+                git rev-parse --verify -q "refs/alvo^1"
+                exit
+              fi
+              # Branch ja mergeada: a base e a de antes do merge dela.
+              git rev-list --ancestry-path "refs/alvo..refs/integracao" > contem || exit 1
+              m="$(grep -xFf contem principal | tail -n 1)"
+              [ -n "$m" ] || exit 1
+              git merge-base "$m^1" refs/alvo
+            )" || b=""
+            rm -rf "$g"
+            printf '%s' "$b" | grep -qE '^[0-9a-f]{40}$' && [ "$b" != "$sha" ] || return 1
+            printf '%s' "$b"
+          }
+          # <<< base-da-integracao
+
+          # Falhar aqui nao derruba o passo: sem a ref, quem precisa dela
+          # reprova dizendo que a base nao foi lida.
+          if BASE_CI="$(base_da_integracao "git@github.com:$REPO_PRIVADO.git" "$SHA" "$BRANCH")" \
+             && git fetch -q --depth 1 --no-tags origin "$BASE_CI" 2>/dev/null \
+             && git update-ref refs/ci/base-da-integracao "$BASE_CI"; then
+            echo "BASE ok"
+          else
+            echo "::warning::nao consegui ler a base de integracao; as conferencias que dependem dela vao reprovar"
+          fi
+
           # A credencial morre AQUI, antes de qualquer estagio.
           shred -u "$ARQ_CHAVE" 2>/dev/null || rm -f "$ARQ_CHAVE"
           rm -f "$KH"
