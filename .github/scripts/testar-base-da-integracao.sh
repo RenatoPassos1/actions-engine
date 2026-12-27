@@ -8,7 +8,8 @@ set -uo pipefail
 
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WF="${1:-$AQUI/../workflows/leiloai-ci-publico.yml}"
-CORPO="$(sed -n '/>>> base-da-integracao/,/<<< base-da-integracao/p' "$WF")"
+# O workflow e guardado com CRLF; o YAML normaliza ao executar, o bash nao.
+CORPO="$(sed -n '/>>> base-da-integracao/,/<<< base-da-integracao/p' "$WF" | tr -d '\r')"
 [ -n "$CORPO" ] || { echo "  [FALHA] nao achei a funcao no workflow"; exit 1; }
 eval "$CORPO"
 
